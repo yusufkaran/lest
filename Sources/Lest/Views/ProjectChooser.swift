@@ -30,6 +30,7 @@ struct ProjectChooser: View {
                 .background(.quaternary, in: .capsule)
                 .focused(focus, equals: .projectName)
                 .onSubmit(finishNaming)
+                .onExitCommand(perform: cancelNaming)
                 .onAppear(perform: focusName)
                 .onChange(of: focus.wrappedValue) { useNameWhenFocusLeaves() }
         } else {
@@ -79,6 +80,12 @@ struct ProjectChooser: View {
 
     private func finishNaming() {
         useName()
+        focus.wrappedValue = .note
+    }
+
+    private func cancelNaming() {
+        newName = ""
+        isNaming = false
         focus.wrappedValue = .note
     }
 

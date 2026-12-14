@@ -12,15 +12,23 @@ public struct CommandLineTool {
         Lest — the to-do list in your menu bar
 
         Usage:
-          lest add <note> [--project <name>]  Adds a note. Without --project, the project is
-                                              the folder you are in.
-          lest list [--here | --project <name>] [--all] [--json]
+          lest add <note> [--project <name>] [--task <path>]
+                                              Adds a note. Without --project, the project is
+                                              the folder you are in. Use "/" in --task for
+                                              sub-breakdowns, e.g. "Onboarding / Billing".
+          lest list [--here | --project <name>] [--task <path>] [--all] [--json]
                                               Lists open notes. --here shows this project only,
+                                              --task narrows to a task and its sub-breakdowns,
                                               --all includes completed notes.
+          lest move <id>... [--project <name>] [--task <path> | --no-task]
+                                              Moves notes to another project or task breakdown.
+          lest edit <id> <text>               Updates a note's text.
           lest done <id>...                   Marks notes as done.
           lest undone <id>...                 Reopens notes.
           lest rm <id>...                     Deletes notes.
           lest projects                       Lists projects with their open note counts.
+          lest tasks [--here | --project <name>]
+                                              Lists task breakdowns with their open note counts.
           lest show                           Opens the panel in the menu bar.
           lest setup [claude | codex]... [--remove | --status]
                                               Connects coding tools: installs the skill and lets
@@ -29,7 +37,8 @@ public struct CommandLineTool {
         """
 
     private static let commands: Set<String> = [
-        "add", "list", "done", "undone", "rm", "projects", "show", "setup", "help", "--help", "-h",
+        "add", "list", "move", "edit", "done", "undone", "rm", "projects", "tasks", "show", "setup",
+        "help", "--help", "-h",
     ]
 
     private let store: NoteStore
@@ -76,6 +85,10 @@ public struct CommandLineTool {
             try add(invocation)
         case "list":
             try list(invocation)
+        case "move":
+            try move(invocation)
+        case "edit":
+            try edit(invocation)
         case "done":
             try change(invocation, verb: "Done") { notes, index in
                 notes[index].doneAt = notes[index].doneAt ?? .now
@@ -88,6 +101,8 @@ public struct CommandLineTool {
             try remove(invocation)
         case "projects":
             try projects()
+        case "tasks":
+            try tasks(invocation)
         case "show":
             try show()
         case "setup":
@@ -103,18 +118,22 @@ public struct CommandLineTool {
         let text = invocation.values.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw CommandError.usage("The note is empty.") }
 
+        let requestedTask = try parsedTaskOption(invocation.task) ?? []
+
         let location = ProjectLocation.locate(from: workingDirectory)
         let requested = invocation.project?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let name = requested.isEmpty ? location.name : requested
         let isCurrentProject = name.caseInsensitiveCompare(location.name) == .orderedSame
 
         let note = try store.update { notes in
-            // Reuse the spelling already in the list so "atlas" and "Atlas"
-            // do not become two projects.
-            let existing = notes.last { $0.project.caseInsensitiveCompare(name) == .orderedSame }
+            // Reuse existing spellings so "atlas" and "Atlas", or "billing" and "Billing",
+            // do not split into duplicates.
+            let project = TaskPath.canonicalizeProject(name, existing: notes)
+            let task = TaskPath.canonicalize(requestedTask, inProject: project, existing: notes)
             let note = Note(
                 text: text,
-                project: existing?.project ?? name,
+                project: project,
+                task: task,
                 path: isCurrentProject ? location.path : nil
             )
             notes.append(note)
@@ -128,17 +147,18 @@ public struct CommandLineTool {
             throw CommandError.usage("--here and --project cannot be used together.")
         }
 
-        let filter = invocation.here ? ProjectLocation.locate(from: workingDirectory).name : invocation.project
+        let projectFilter = invocation.here ? ProjectLocation.locate(from: workingDirectory).name : invocation.project
+        let taskFilter = try parsedTaskOption(invocation.task)
+
         var groups = ProjectGroup.grouping(try store.load())
-        if let filter {
-            groups = groups.filter { $0.name.caseInsensitiveCompare(filter) == .orderedSame }
+        if let projectFilter {
+            groups = groups.filter { $0.name.caseInsensitiveCompare(projectFilter) == .orderedSame }
+        }
+        if let taskFilter {
+            groups = groups.compactMap { $0.filtering(taskPrefix: taskFilter) }
         }
         if !invocation.all {
-            groups = groups.compactMap { group in
-                var group = group
-                group.done = []
-                return group.open.isEmpty ? nil : group
-            }
+            groups = groups.compactMap(\.openOnly)
         }
 
         if invocation.json {
@@ -150,14 +170,87 @@ public struct CommandLineTool {
         }
 
         guard !groups.isEmpty else {
-            return filter.map { "No open notes for \($0)." } ?? "No open notes."
+            switch (projectFilter, taskFilter) {
+            case let (project?, task?):
+                return "No open notes for \(project)\(TaskPath.separator)\(TaskPath.format(task))."
+            case let (project?, nil):
+                return "No open notes for \(project)."
+            case let (nil, task?):
+                return "No open notes for \(TaskPath.format(task))."
+            case (nil, nil):
+                return "No open notes."
+            }
         }
-        return groups.map { group in
-            let open = group.open.map { "  \($0.shortID)  \($0.text)" }
-            let done = group.done.map { "  \($0.shortID)  ✓ \($0.text)" }
-            return (["\(group.name) (\(group.open.count))"] + open + done).joined(separator: "\n")
+        return groups.map { renderProject($0, includeDone: invocation.all) }.joined(separator: "\n")
+    }
+
+    private func move(_ invocation: CommandInvocation) throws -> String {
+        guard !invocation.values.isEmpty else { throw CommandError.usage("Missing note id.") }
+        guard !(invocation.task != nil && invocation.noTask) else {
+            throw CommandError.usage("--task and --no-task cannot be used together.")
         }
-        .joined(separator: "\n")
+        guard invocation.project != nil || invocation.task != nil || invocation.noTask else {
+            throw CommandError.usage("Specify --project, --task or --no-task.")
+        }
+
+        let requestedProject: String?
+        if let rawProject = invocation.project {
+            let trimmed = rawProject.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { throw CommandError.usage("--project needs a project name.") }
+            requestedProject = trimmed
+        } else {
+            requestedProject = nil
+        }
+        let requestedTask = try parsedTaskOption(invocation.task)
+        let location = ProjectLocation.locate(from: workingDirectory)
+
+        let moved = try store.update { notes in
+            // Resolve every identifier before changing anything, so an unknown id leaves
+            // the file untouched.
+            let indices = try invocation.values.map { try index(of: $0, in: notes) }
+            let targetProject = requestedProject.map { TaskPath.canonicalizeProject($0, existing: notes) }
+            let targetPath: String? = targetProject.flatMap { project in
+                if let existingPath = notes.last(where: { $0.project == project && $0.path != nil })?.path {
+                    return existingPath
+                }
+                return project.caseInsensitiveCompare(location.name) == .orderedSame ? location.path : nil
+            }
+
+            return indices.map { idx in
+                if let targetProject, notes[idx].project != targetProject {
+                    notes[idx].project = targetProject
+                    notes[idx].path = targetPath
+                }
+                let project = notes[idx].project
+                if invocation.noTask {
+                    notes[idx].task = []
+                } else if let requestedTask {
+                    notes[idx].task = TaskPath.canonicalize(requestedTask, inProject: project, existing: notes)
+                } else if targetProject != nil, !notes[idx].task.isEmpty {
+                    notes[idx].task = TaskPath.canonicalize(notes[idx].task, inProject: project, existing: notes)
+                }
+                return notes[idx]
+            }
+        }
+        return moved.map { "Moved \(describe($0))" }.joined(separator: "\n")
+    }
+
+    private func edit(_ invocation: CommandInvocation) throws -> String {
+        guard let identifier = invocation.values.first else {
+            throw CommandError.usage("Missing note id.")
+        }
+        let text = invocation.values.dropFirst().joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            throw CommandError.usage("The note is empty.")
+        }
+
+        let updated = try store.update { notes in
+            let idx = try index(of: identifier, in: notes)
+            notes[idx].text = text
+            return notes[idx]
+        }
+        return "Updated \(describe(updated))"
     }
 
     private func change(
@@ -192,6 +285,67 @@ public struct CommandLineTool {
         let groups = ProjectGroup.grouping(try store.load())
         guard !groups.isEmpty else { return "No projects yet." }
         return groups.map { "\($0.name) (\($0.open.count))" }.joined(separator: "\n")
+    }
+
+    private func tasks(_ invocation: CommandInvocation) throws -> String {
+        guard !(invocation.here && invocation.project != nil) else {
+            throw CommandError.usage("--here and --project cannot be used together.")
+        }
+
+        let filter = invocation.here ? ProjectLocation.locate(from: workingDirectory).name : invocation.project
+        var groups = ProjectGroup.grouping(try store.load())
+        if let filter {
+            groups = groups.filter { $0.name.caseInsensitiveCompare(filter) == .orderedSame }
+            let tasks = groups.first?.tasks ?? []
+            guard !tasks.isEmpty else { return "No tasks yet for \(filter)." }
+            return tasks.flatMap { renderTaskSummary($0, indent: 0) }.joined(separator: "\n")
+        }
+
+        groups = groups.filter { !$0.tasks.isEmpty }
+        guard !groups.isEmpty else { return "No tasks yet." }
+        return groups.flatMap { group in
+            ["\(group.name) (\(group.open.count))"] + group.tasks.flatMap { renderTaskSummary($0, indent: 1) }
+        }
+        .joined(separator: "\n")
+    }
+
+    private func parsedTaskOption(_ raw: String?) throws -> [String]? {
+        guard let raw else { return nil }
+        let parsed = TaskPath.parse(raw)
+        guard !parsed.isEmpty else { throw CommandError.usage("--task needs a task name.") }
+        return parsed
+    }
+
+    private func renderProject(_ group: ProjectGroup, includeDone: Bool) -> String {
+        var lines = ["\(group.name) (\(group.open.count))"]
+        lines += group.directOpen.map { "  \($0.shortID)  \($0.text)" }
+        if includeDone {
+            lines += group.directDone.map { "  \($0.shortID)  ✓ \($0.text)" }
+        }
+        for task in group.tasks {
+            lines += renderTask(task, indent: 1, includeDone: includeDone)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func renderTask(_ task: TaskGroup, indent: Int, includeDone: Bool) -> [String] {
+        let headingIndent = String(repeating: "  ", count: indent)
+        let noteIndent = String(repeating: "  ", count: indent + 1)
+        var lines = ["\(headingIndent)\(task.name) (\(task.openCount))"]
+        lines += task.open.map { "\(noteIndent)\($0.shortID)  \($0.text)" }
+        if includeDone {
+            lines += task.done.map { "\(noteIndent)\($0.shortID)  ✓ \($0.text)" }
+        }
+        for child in task.children {
+            lines += renderTask(child, indent: indent + 1, includeDone: includeDone)
+        }
+        return lines
+    }
+
+    private func renderTaskSummary(_ task: TaskGroup, indent: Int) -> [String] {
+        let prefix = String(repeating: "  ", count: indent)
+        return ["\(prefix)\(task.name) (\(task.openCount))"]
+            + task.children.flatMap { renderTaskSummary($0, indent: indent + 1) }
     }
 
     private func show() throws -> String {
@@ -280,6 +434,6 @@ public struct CommandLineTool {
     }
 
     private func describe(_ note: Note) -> String {
-        "[\(note.shortID)] \(note.project): \(note.text)"
+        "[\(note.shortID)] \(note.locationLabel): \(note.text)"
     }
 }

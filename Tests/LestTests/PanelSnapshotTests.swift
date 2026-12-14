@@ -39,6 +39,28 @@ struct PanelSnapshotTests {
         try snapshot(named: "panel-empty", appearance: .aqua, notes: [])
     }
 
+    @Test func nestedTasksLight() throws {
+        try snapshot(named: "panel-tasks-light", appearance: .aqua, notes: Self.nestedSampleNotes)
+    }
+
+    @Test func nestedTasksDark() throws {
+        try snapshot(named: "panel-tasks-dark", appearance: .darkAqua, notes: Self.nestedSampleNotes)
+    }
+
+    @Test func singleProjectWithTasksLight() throws {
+        let onlyAtlas = Self.nestedSampleNotes.filter { $0.project == "Atlas" }
+        try snapshot(named: "panel-single-project-tasks-light", appearance: .aqua, notes: onlyAtlas)
+    }
+
+    @Test func singleProjectWithTasksDark() throws {
+        let onlyAtlas = Self.nestedSampleNotes.filter { $0.project == "Atlas" }
+        try snapshot(named: "panel-single-project-tasks-dark", appearance: .darkAqua, notes: onlyAtlas)
+    }
+
+    @Test func nestedCompletedLight() throws {
+        try snapshot(named: "panel-tasks-completed-light", appearance: .aqua, notes: Self.nestedSampleNotes, showsCompleted: true)
+    }
+
     private func snapshot(
         named name: String,
         appearance: NSAppearance.Name,
@@ -122,6 +144,67 @@ struct PanelSnapshotTests {
                 project: "Atlas",
                 path: "/tmp/Atlas",
                 createdAt: .now.addingTimeInterval(-20 * 60)
+            ),
+        ]
+    }
+
+    private static var nestedSampleNotes: [Note] {
+        let hour: TimeInterval = 3600
+        return [
+            Note(
+                text: "Rotate the staging API keys before release",
+                project: "Atlas",
+                path: "/tmp/Atlas",
+                createdAt: .now.addingTimeInterval(-4 * 24 * hour)
+            ),
+            Note(
+                text: "Show the remaining seat quota on the setup screen",
+                project: "Atlas",
+                task: ["Plan limits"],
+                path: "/tmp/Atlas",
+                createdAt: .now.addingTimeInterval(-3 * 24 * hour)
+            ),
+            Note(
+                text: "Polish the welcome email PDF attachment",
+                project: "Atlas",
+                task: ["Onboarding"],
+                path: "/tmp/Atlas",
+                createdAt: .now.addingTimeInterval(-26 * hour)
+            ),
+            Note(
+                text: "Warn users when write permissions are missing",
+                project: "Atlas",
+                task: ["Onboarding"],
+                path: "/tmp/Atlas",
+                createdAt: .now.addingTimeInterval(-12 * hour)
+            ),
+            Note(
+                text: "Verify Stripe webhook signatures on trial upgrades",
+                project: "Atlas",
+                task: ["Onboarding", "Billing"],
+                path: "/tmp/Atlas",
+                createdAt: .now.addingTimeInterval(-3 * hour)
+            ),
+            Note(
+                text: "Add retry backoff for failed invoice sync jobs",
+                project: "Atlas",
+                task: ["Onboarding", "Billing"],
+                path: "/tmp/Atlas",
+                createdAt: .now.addingTimeInterval(-40 * 60)
+            ),
+            Note(
+                text: "Replace the old email address in the footer",
+                project: "landing-page",
+                path: "/tmp/landing-page",
+                createdAt: .now.addingTimeInterval(-2 * 24 * hour)
+            ),
+            Note(
+                text: "Disable the publish button without write scope",
+                project: "Atlas",
+                task: ["Onboarding", "Billing"],
+                path: "/tmp/Atlas",
+                createdAt: .now.addingTimeInterval(-5 * 24 * hour),
+                doneAt: .now.addingTimeInterval(-2 * hour)
             ),
         ]
     }

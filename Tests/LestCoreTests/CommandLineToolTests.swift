@@ -227,4 +227,113 @@ struct CommandLineToolTests {
         #expect(output.exitCode == 2)
         #expect(output.text.contains("Usage:"))
     }
+
+    @Test func addWithTaskAndNestedSubBreakdownReusesExistingSpelling() throws {
+        let first = tool.run(["add", "Fatura PDF düzenle", "--task", "Ödeme akışı"])
+        let second = tool.run(["add", "İmza kontrolünü dene", "-t", "ödeme akışı / Webhook testi"])
+        let third = tool.run(["add", "Maliyet ölç", "--task", "ÖDEME AKIŞI / webhook testi"])
+
+        let notes = try store.load()
+        #expect(first.exitCode == 0)
+        #expect(first.text == "Added [\(notes[0].shortID)] Atlas / Ödeme akışı: Fatura PDF düzenle")
+        #expect(second.text == "Added [\(notes[1].shortID)] Atlas / Ödeme akışı / Webhook testi: İmza kontrolünü dene")
+        #expect(third.exitCode == 0)
+        #expect(notes[0].task == ["Ödeme akışı"])
+        #expect(notes[1].task == ["Ödeme akışı", "Webhook testi"])
+        #expect(notes[2].task == ["Ödeme akışı", "Webhook testi"])
+    }
+
+    @Test func addRejectsBlankTaskOption() throws {
+        let output = tool.run(["add", "bir not", "--task", " / / "])
+
+        #expect(output.exitCode == 2)
+        #expect(try store.load().isEmpty)
+    }
+
+    @Test func listRendersNestedTasksAndFiltersByTaskPrefix() throws {
+        _ = tool.run(["add", "Genel not"])
+        _ = tool.run(["add", "Fatura PDF", "--task", "Ödeme akışı"])
+        _ = tool.run(["add", "İmza testi", "--task", "Ödeme akışı / Webhook"])
+        _ = tool.run(["add", "Limit ekranı", "--task", "Limitler"])
+        let notes = try store.load()
+
+        let full = tool.run(["list", "--here"])
+        #expect(full.text == """
+            Atlas (4)
+              \(notes[0].shortID)  Genel not
+              Limitler (1)
+                \(notes[3].shortID)  Limit ekranı
+              Ödeme akışı (2)
+                \(notes[1].shortID)  Fatura PDF
+                Webhook (1)
+                  \(notes[2].shortID)  İmza testi
+            """)
+
+        let filtered = tool.run(["list", "--here", "--task", "ödeme akışı"])
+        #expect(filtered.text == """
+            Atlas (2)
+              Ödeme akışı (2)
+                \(notes[1].shortID)  Fatura PDF
+                Webhook (1)
+                  \(notes[2].shortID)  İmza testi
+            """)
+
+        let subFiltered = tool.run(["list", "--here", "-t", "ödeme akışı / webhook"])
+        #expect(subFiltered.text.contains("İmza testi"))
+        #expect(!subFiltered.text.contains("Fatura PDF"))
+    }
+
+    @Test func tasksCommandListsBreakdownsForProjectOrAll() throws {
+        _ = tool.run(["add", "Fatura PDF", "--task", "Ödeme akışı"])
+        _ = tool.run(["add", "İmza testi", "--task", "Ödeme akışı / Webhook"])
+        _ = tool.run(["add", "Footer", "--project", "Landing", "--task", "Redesign"])
+
+        let here = tool.run(["tasks", "--here"])
+        #expect(here.exitCode == 0)
+        #expect(here.text == """
+            Ödeme akışı (2)
+              Webhook (1)
+            """)
+
+        let all = tool.run(["tasks"])
+        #expect(all.exitCode == 0)
+        #expect(all.text == """
+            Landing (1)
+              Redesign (1)
+            Atlas (2)
+              Ödeme akışı (2)
+                Webhook (1)
+            """)
+    }
+
+    @Test func moveFilesNotesIntoTaskAndClearsTask() throws {
+        _ = tool.run(["add", "İmza testi"])
+        let id = try #require(try store.load().first?.shortID)
+
+        let moved = tool.run(["move", id, "--task", "Ödeme akışı / Webhook"])
+        #expect(moved.exitCode == 0)
+        #expect(moved.text == "Moved [\(id)] Atlas / Ödeme akışı / Webhook: İmza testi")
+        #expect(try store.load().first?.task == ["Ödeme akışı", "Webhook"])
+
+        let cleared = tool.run(["move", id, "--no-task"])
+        #expect(cleared.exitCode == 0)
+        #expect(cleared.text == "Moved [\(id)] Atlas: İmza testi")
+        #expect(try store.load().first?.task == [])
+
+        let conflict = tool.run(["move", id, "--task", "A", "--no-task"])
+        #expect(conflict.exitCode == 2)
+    }
+
+    @Test func editUpdatesTheNoteText() throws {
+        _ = tool.run(["add", "eski metin", "--task", "Ödeme akışı"])
+        let id = try #require(try store.load().first?.shortID)
+
+        let updated = tool.run(["edit", id, "yeni", "not", "metni"])
+        #expect(updated.exitCode == 0)
+        #expect(updated.text == "Updated [\(id)] Atlas / Ödeme akışı: yeni not metni")
+        #expect(try store.load().first?.text == "yeni not metni")
+
+        let empty = tool.run(["edit", id, "   "])
+        #expect(empty.exitCode == 2)
+    }
 }

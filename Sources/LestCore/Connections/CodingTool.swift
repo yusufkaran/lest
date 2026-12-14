@@ -18,7 +18,7 @@ public enum CodingTool: String, CaseIterable, Sendable {
 
     /// The `lest` commands a connected tool may run without asking. `rm` is left out on
     /// purpose: deleting a note still asks.
-    static let unpromptedCommands = ["add", "list", "projects", "done", "undone", "show"]
+    static let unpromptedCommands = ["add", "list", "projects", "tasks", "move", "edit", "done", "undone", "show"]
 
     /// The folder whose presence shows the tool is installed.
     func settingsFolder(in home: URL) -> URL {

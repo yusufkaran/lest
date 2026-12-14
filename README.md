@@ -26,8 +26,9 @@ session.
   of open notes sits next to it.
 - **Your agent adds the notes.** Say "don't forget this, add it to my to-do list" to Claude Code
   or Codex and the note is added with the `lest` command and shows up right away.
-- **Grouped by project.** The project is the folder (the git repository) the agent was working
-  in, so you always know what a note was about.
+- **Grouped by project and task.** The project is the folder (the git repository) the agent was
+  working in; inside a project, notes can be organized into task breakdowns and nested
+  sub-breakdowns (`--task "Onboarding / Billing"`).
 - **Works from the panel and the terminal too.** Add, complete and delete notes by hand, or
   script it with `lest add` and `lest list --json`.
 - **A native Mac app.** Written in Swift and SwiftUI, signed and notarized, for Apple silicon
@@ -103,8 +104,9 @@ for this and never edits the tool's settings, so disconnecting is deleting those
 | Claude Code (`claude`) | `~/.claude/skills/lest/SKILL.md`; the permission is in the skill's `allowed-tools` lines |
 | Codex (`codex`) | `~/.agents/skills/lest/SKILL.md` and `~/.codex/rules/lest.rules` |
 
-The permission covers `add`, `list`, `projects`, `done`, `undone` and `show`; `lest rm` asks
-every time. When the app is updated, it brings the files of connected tools up to date itself.
+The permission covers `add`, `list`, `projects`, `tasks`, `move`, `edit`, `done`, `undone` and
+`show`; `lest rm` asks every time. When the app is updated, it brings the files of connected tools
+up to date itself.
 
 Claude Code asks before using a skill that carries permissions. Choose "don't ask again" when
 it first asks, or add `Skill(lest)` to your allow list, and it will not ask again. Codex reads
@@ -117,14 +119,21 @@ repository: `skill/lest/SKILL.md`.
 ## The command
 
 ```bash
-lest add "Verify the Stripe webhook signature"   # project: the current folder
+lest add "Verify the Stripe webhook signature"                   # project: the current folder
 lest add "Update the footer" --project Landing
-lest list --here                                 # open notes of this project
-lest list --all                                  # including completed notes
-lest done 3f2a                                   # the first characters of the id are enough
+lest add "Handle expired trial banners" --task "Onboarding"
+lest add "Retry failed invoices" --task "Onboarding / Billing"  # nested sub-breakdown
+lest list --here                                                # open notes of this project
+lest list --here --task "Onboarding"                            # one task and its sub-breakdowns
+lest list --all                                                 # including completed notes
+lest move 3f2a --task "Onboarding / Billing"                    # file an existing note
+lest move 3f2a --no-task                                        # move back to project root
+lest edit 3f2a "Updated wording"                                # edit a note's text
+lest done 3f2a                                                  # the first characters of the id are enough
 lest rm 3f2a
 lest projects
-lest show                                        # opens the panel on screen
+lest tasks --here
+lest show                                                      # opens the panel on screen
 ```
 
 The app's executable is this command as well: when its first argument is a command it runs

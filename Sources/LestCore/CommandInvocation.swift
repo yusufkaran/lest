@@ -5,6 +5,8 @@ struct CommandInvocation: Equatable {
     var command: String
     var values: [String] = []
     var project: String?
+    var task: String?
+    var noTask = false
     var here = false
     var all = false
     var json = false
@@ -33,6 +35,13 @@ struct CommandInvocation: Equatable {
                     throw CommandError.usage("\(argument) needs a project name.")
                 }
                 project = name
+            case "--task", "-t":
+                guard let name = remaining.popFirst() else {
+                    throw CommandError.usage("\(argument) needs a task name.")
+                }
+                task = name
+            case "--no-task":
+                noTask = true
             case "--here":
                 here = true
             case "--all", "-a":

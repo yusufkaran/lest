@@ -101,4 +101,55 @@ final class AppModelTests {
 
         #expect(model.errorMessage != nil)
     }
+
+    @Test func addMoveRenameAndUngroupTasks() throws {
+        model.add("Fatura PDF", to: "Atlas", task: ["Ödeme akışı"])
+        model.add("İmza testi", to: "atlas", task: ["ödeme akışı", "Webhook"])
+        model.add("Genel not", to: "Atlas")
+
+        let group = try #require(model.groups.first)
+        #expect(group.name == "Atlas")
+        #expect(group.taskPaths == [["Ödeme akışı"], ["Ödeme akışı", "Webhook"]])
+
+        // Move general note into existing sub-breakdown
+        let general = try #require(group.directOpen.first)
+        model.move(general, toTask: ["ödeme akışı", "webhook"])
+        #expect(try store.load().first { $0.id == general.id }?.task == ["Ödeme akışı", "Webhook"])
+
+        // Rename parent task updates both direct and nested notes
+        model.renameTask(["Ödeme akışı"], to: "Billing Flow", in: "Atlas")
+        let afterRename = try store.load()
+        #expect(afterRename.allSatisfy { $0.task.first == "Billing Flow" })
+        #expect(afterRename.filter { $0.task == ["Billing Flow", "Webhook"] }.count == 2)
+
+        // Ungrouping sub-breakdown moves its notes up into parent task
+        model.ungroupTask(["Billing Flow", "Webhook"], in: "Atlas")
+        #expect(try store.load().allSatisfy { $0.task == ["Billing Flow"] })
+
+        // Ungrouping top-level task moves its notes to project root
+        model.ungroupTask(["Billing Flow"], in: "Atlas")
+        #expect(try store.load().allSatisfy { $0.task.isEmpty })
+    }
+
+    @Test func editNoteMoveProjectAndRenameProject() throws {
+        model.add("İlk metin", to: "atlas", task: ["Ödeme akışı"])
+        model.add("İkinci", to: "Landing")
+        let note = try #require(model.groups.first { $0.name == "atlas" }?.open.first)
+
+        model.edit(note, text: "  Güncel metin  ")
+        #expect(try store.load().first { $0.id == note.id }?.text == "Güncel metin")
+
+        // Casing-only project rename should apply cleanly
+        let renamed = model.renameProject("atlas", to: "Atlas")
+        #expect(renamed == "Atlas")
+        #expect(model.projectNames.contains("Atlas"))
+        #expect(!model.projectNames.contains("atlas"))
+
+        // Moving a note to another project preserves its task
+        let movedNote = try #require(model.groups.first { $0.name == "Atlas" }?.open.first)
+        model.move(movedNote, toProject: "Landing")
+        let saved = try #require(try store.load().first { $0.id == movedNote.id })
+        #expect(saved.project == "Landing")
+        #expect(saved.task == ["Ödeme akışı"])
+    }
 }

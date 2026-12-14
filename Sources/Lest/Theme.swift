@@ -5,17 +5,24 @@ import LestCore
 enum Theme {
     // MARK: Layout
 
-    static let panelWidth: Double = 380
-    static let listMaxHeight: Double = 430
+    static let panelWidth: Double = 400
+    static let listMaxHeight: Double = 460
     static let padding: Double = 14
     static let blockSpacing: Double = 12
     static let cardPadding: Double = 6
+    static let nestedCardPadding: Double = 6
     static let cardSpacing: Double = 10
     static let rowPadding: Double = 8
+    static let compactRowPadding: Double = 6
     static let itemSpacing: Double = 10
     static let chipSpacing: Double = 6
     static let textSpacing: Double = 2
+    static let indentWidth: Double = 10
+    static let guideLineWidth: Double = 2
+    static let accentBarWidth: Double = 3
+    static let accentBarHeight: Double = 12
     static let projectFieldWidth: Double = 130
+    static let taskFieldMaxWidth: Double = 195
     static let chipMaxWidth: Double = 170
 
     /// Gap between the panel and the menu bar, and between the panel and the screen edges.
@@ -27,6 +34,7 @@ enum Theme {
 
     static let panelRadius: Double = 24
     static let cardRadius: Double = 16
+    static let nestedCardRadius: Double = 12
     static let rowRadius: Double = 11
     static let controlRadius: Double = 10
     static let tileRadius: Double = 6

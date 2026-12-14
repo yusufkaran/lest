@@ -15,10 +15,13 @@ Run the command from the folder of the project being worked on:
 
 ```bash
 lest add "Verify the Stripe webhook signature; unsigned requests are accepted for now"
+lest add "Handle expired trial banners on the dashboard" --task "Onboarding"
+lest add "Retry failed invoices after webhook timeout" --task "Onboarding / Billing"
 ```
 
 - The project name comes from the current folder: the name of the git repository, or of the main repository when you are in a worktree.
 - If the note is about another project, pass `--project <name>`. `lest projects` lists the existing names; do not invent a second name for a project that already has one.
+- To file a note under a task breakdown inside the project, pass `--task "<name>"`. Separate nested sub-breakdowns with `/` (e.g. `--task "Onboarding / Billing"`). Run `lest tasks --here` first to reuse existing task names instead of inventing near-duplicates. Leave `--task` out for general project-level reminders unless the user asked for a breakdown or is working inside an existing one.
 - If the user listed several separate things, add a note for each.
 - Run the command on its own. Chained to another command with `&&` or `||`, it loses the permission to run without asking.
 - Only if `lest` is not found, try the full path: `/Applications/Lest.app/Contents/MacOS/Lest add "..."`.
@@ -36,16 +39,21 @@ The note will be read weeks from now, when this conversation is gone. It has to 
 
 After adding, say so in one line ("Added to Lest: …") in the user's language and get back to the work. Do not add notes the user did not ask for.
 
-## Listing and closing
+## Listing, organizing and closing
 
 ```bash
-lest list --here      # open notes of this project
-lest list             # every project
-lest list --all       # including completed notes
-lest done <id>        # mark as done
-lest undone <id>      # reopen
-lest rm <id>          # delete
-lest show             # open the panel in the menu bar
+lest list --here                          # open notes of this project
+lest list --here --task "Onboarding"      # open notes of one task (and its sub-breakdowns)
+lest list                                 # every project
+lest list --all                           # including completed notes
+lest tasks --here                         # task breakdowns in this project
+lest move <id> --task "Onboarding / Sub"  # file or move a note into a breakdown
+lest move <id> --no-task                  # move a note back to the project root
+lest edit <id> "Updated note text"        # edit a note's text
+lest done <id>                            # mark as done
+lest undone <id>                          # reopen
+lest rm <id>                              # delete
+lest show                                 # open the panel in the menu bar
 ```
 
 `<id>` is the eight characters in front of each note in the list; its first few characters are enough as long as they are unique. For scripts, use `lest list --json`.

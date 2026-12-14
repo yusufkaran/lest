@@ -36,6 +36,9 @@ struct ToolConnectionsTests {
               - Bash(lest add *)
               - Bash(lest list *)
               - Bash(lest projects *)
+              - Bash(lest tasks *)
+              - Bash(lest move *)
+              - Bash(lest edit *)
               - Bash(lest done *)
               - Bash(lest undone *)
               - Bash(lest show *)
@@ -49,7 +52,7 @@ struct ToolConnectionsTests {
 
         #expect(try read(".agents/skills/lest/SKILL.md") == SkillText.markdown)
         let rules = try read(".codex/rules/lest.rules")
-        #expect(rules.contains(#"pattern = ["lest", ["add", "list", "projects", "done", "undone", "show"]],"#))
+        #expect(rules.contains(#"pattern = ["lest", ["add", "list", "projects", "tasks", "move", "edit", "done", "undone", "show"]],"#))
         #expect(rules.contains(#"decision = "allow","#))
         #expect(connections.status(of: .codex) == .connected)
     }
